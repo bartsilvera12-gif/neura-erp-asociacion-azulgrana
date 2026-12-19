@@ -43,6 +43,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Con el envío diferido, un DE "firmado" (o con error de envío) ya tiene CDC y
+    // monto fijos: consolidar después haría que el KuDE no coincida con el cobro.
+    const { data: feYa, error: errFe } = await supabase
+      .from("factura_electronica")
+      .select("factura_id, estado_sifen")
+      .eq("empresa_id", auth.empresa_id)
+      .in("factura_id", ids)
+      .in("estado_sifen", ["firmado", "error_envio", "enviado", "en_proceso", "aprobado", "cancelado"]);
+    if (errFe) {
+      return NextResponse.json(errorResponse(errFe.message), { status: 400 });
+    }
+    if (feYa && feYa.length > 0) {
+      return NextResponse.json(
+        errorResponse(
+          "Hay facturas con documento electrónico ya firmado o emitido; no se pueden consolidar. Consolidá las cuotas antes de emitir."
+        ),
+        { status: 400 }
+      );
+    }
+
     const { data, error } = await supabase.rpc("consolidar_cuotas_en_factura", {
       p_empresa_id: auth.empresa_id,
       p_factura_ids: ids,
